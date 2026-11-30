@@ -11,11 +11,20 @@
 ## 8.2 Identificação dos dispositivos
 
 1. Major identifica o driver/classe do dispositivo; minor identifica a instância dentro do driver. O kernel usa o par (`dev_t`) para encontrar o driver responsável.
-2. Saída típica: `crw-rw-rw- 1 root root 10, 123 ... /dev/sopmutex` (o minor varia: **cole a sua saída**). O `c` indica dispositivo de **caracteres** (acesso como fluxo, sem buffer de bloco). Major 10 = subsistema misc.
+2. Saída típica: crw-rw-rw- 1 root root 10, 264 nov 30 19:45 /dev/sopmutex. O `c` indica dispositivo de **caracteres** (acesso como fluxo, sem buffer de bloco). Major 10 = subsistema misc. Dispositivos orientados a caracteres. Transferências de dados byte a byte, sequencial
+
 3. `MISC_DYNAMIC_MINOR` (255) pede ao kernel para escolher um minor livre. O major não é especificado porque todos os dispositivos misc compartilham o major fixo 10 (`MISC_MAJOR`); o subsistema misc é quem está registrado como driver de caracteres.
-4. `/proc/devices` lista `10 misc` (major → driver). `/proc/misc` lista `<minor> sopmutex` (minor → dispositivo dentro do misc). Juntos: major 10 leva ao driver misc, e o minor leva ao `sopmutex`. **Cole as entradas reais.**
+
+264 minor 1
+
+4. `/proc/devices` lista `10 misc` (major → driver). `/proc/misc` lista `<minor> sopmutex` (minor → dispositivo dentro do misc). Juntos: major 10 leva ao driver misc, e o minor leva ao `sopmutex`.
+
 5. O minor pode mudar (alocação dinâmica pega o primeiro livre naquele momento); o major continua 10. Não há garantia de manter o minor. Para garantir, seria preciso um minor fixo (`.minor = N`), com risco de colisão.
+
+264
+
 6. `open()` resolve o caminho no VFS até o inode do nó em `/dev`, que guarda `i_rdev` (major/minor) e `f_op = def_chr_fops`. `chrdev_open()` usa o major para achar o `cdev` do misc e instala `misc_fops`. `misc_open()` percorre a lista de dispositivos misc procurando o minor, troca `filp->f_op` pela `sop_fops` do nosso driver e passa a chamar as operações dele.
+
 
 ## 8.3 Interface aplicação–driver
 
