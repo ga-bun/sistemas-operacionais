@@ -25,6 +25,8 @@
 
 6. `open()` resolve o caminho no VFS até o inode do nó em `/dev`, que guarda `i_rdev` (major/minor) e `f_op = def_chr_fops`. `chrdev_open()` usa o major para achar o `cdev` do misc e instala `misc_fops`. `misc_open()` percorre a lista de dispositivos misc procurando o minor, troca `filp->f_op` pela `sop_fops` do nosso driver e passa a chamar as operações dele.
 
+O arquivo /dev/sopmutex guarda o major (10) e o minor (264) do dispositivo. Quando a aplicação chama open(), o kernel usa o major para descobrir qual driver é responsável, no caso o subsistema misc. Esse subsistema usa o minor para procurar, entre os dispositivos que registrou, aquele que tem o número 264, o sopmutex. Ao encontrá-lo, o kernel associa o arquivo aberto à file_operations do driver (sop_fops), e as chamadas seguintes, como ioctl(), passam a executar as funções do nosso driver.
+
 
 ## 8.3 Interface aplicação–driver
 
