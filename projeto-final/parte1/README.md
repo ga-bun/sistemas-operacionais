@@ -1,7 +1,7 @@
 # sopmutex – Mutex no kernel Linux
 
 Módulo do kernel que expõe `/dev/sopmutex` e oferece duas operações via `ioctl()`:
-`SOP_MUTEX_LOCK` e `SOP_MUTEX_UNLOCK`. Acompanha os programas `teste`, `teste_unlock` e `teste-duplo-lock`.
+`SOP_MUTEX_LOCK` e `SOP_MUTEX_UNLOCK`. Acompanha os programas de teste `teste`, `teste_unlock`, `teste-duplo-lock` e `teste-kill-dono`.
 
 ## Arquivos
 
@@ -13,6 +13,7 @@ Módulo do kernel que expõe `/dev/sopmutex` e oferece duas operações via `ioc
 | `teste.c` | Código-fonte da aplicação de teste |
 | `teste_unlock.c` | Teste de UNLOCK sem adquirir o mutex |
 | `teste-duplo-lock.c` | Teste de duas aquisições consecutivas do mutex |
+| `teste-kill-dono.c` | Teste do encerramento do proprietário do mutex |
 | `respostas.md` | Respostas as questoes e resultados experimentais |
 
 ## Requisitos
@@ -34,8 +35,8 @@ Na pasta do projeto:
 
     make
 
-Gera `sopmutex.ko` (módulo), `teste`, `teste_unlock` e `teste-duplo-lock`.
-Para compilar só uma parte: `make modulo`, `make teste`, `make teste_unlock` ou `make teste-duplo-lock`.
+Gera `sopmutex.ko` (módulo), `teste` e `teste-kill-dono`.
+Para compilar só uma parte: `make modulo`, `make teste` ou `make teste-kill-dono`.
 
 ## Carregar o módulo
 
@@ -73,6 +74,27 @@ Esperado: `ioctl()` retorna `-1`, `errno` fica com `EPERM` e o teste informa que
     ./teste-duplo-lock
 
 Esperado: o primeiro LOCK é adquirido e o segundo retorna `-1` com `errno == EDEADLK`, pois a tarefa já é proprietária. O teste não libera o mutex; recarregue o módulo antes de outros testes.
+
+**Encerramento do proprietário com `kill -9`** (recarregue o módulo antes do teste para garantir que o mutex esteja livre):
+
+    make teste-kill-dono
+    ./teste-kill-dono & p1=$!
+    ./teste-kill-dono & p2=$!
+    ./teste-kill-dono & p3=$!
+    sleep 1
+    ps -C teste-kill-dono -o pid,stat,wchan:32,comm
+
+Identifique o PID que imprimiu `ENTROU na regiao critica` (também deverá aparecer em `hrtimer_nanosleep`) e encerre-o:
+
+    kill -9 PID_DO_PROPRIETARIO
+    sleep 1
+    ps -C teste-kill-dono -o pid,stat,wchan:32,comm
+
+Os outros dois processos deverão continuar aguardando em `sop_ioctl`, pois o proprietário morreu sem liberar o mutex. Encerre-os usando seus PIDs e reinstale o módulo:
+
+    kill -9 PID_DA_ESPERA_1 PID_DA_ESPERA_2
+    sudo rmmod sopmutex
+    sudo insmod sopmutex.ko
 
 **Informações do dispositivo** (para as questões da seção 8.2):
 
