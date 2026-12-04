@@ -158,3 +158,69 @@ A sequência da apliação até o driver é:
 - `-EPERM` aparece como retorno `-1` e `errno == EPERM`;
 - `-EDEADLK` aparece como retorno `-1` e `errno == EDEADLK`.
 
+## 8.4 Filas de espera e escalonamento
+
+### 1. 1. Qual é a finalidade da declaração: `static DECLARE_WAIT_QUEUE_HEAD(fila_espera);` Identifique a estrutura de dados criada por essa declaração e descreva seus principais campos.
+
+```c
+static DECLARE_WAIT_QUEUE_HEAD(fila_espera);
+```
+
+declara e inicializa um `wait_queue_head_t`.
+
+Sua estrutura principal contem uma lista encadeada de entradas em espera e um spinlock interno que protege essa lista. Cada entrada identifica uma tarefa aguardando um evento
+
+### 2. Explique o funcionamento da instrução: `ret = wait_event_interruptible(fila_espera, !READ_ONCE(ocupado));` Descreva o comportamento da tarefa quando a condição especificada é verdadeira e quando é falsa.
+
+```c
+ret = wait_event_interruptible(
+	fila_espera, !READ_ONCE(ocupado));
+```
+
+- Se **ocupado** ja estiver falso, a condição é verdadeira e a tarefa continua imediatamente
+- Se **ocupado** estiver verdadeiro, a tarefa entra na fila, muda para estado interruptivel e o escalonador suspende sua execução
+- Cada despertar faz o kernel reavaliar **!ocupado**
+- Se a condicao ficar verdadeira, a macro retorna zero
+- Se houver um sinal, ela retorna um codigo negativo, como **-ERESTARTSYS**
+
+### 3. Qual é a finalidade da macro READ_ONCE() utilizada na avaliação da condição de espera?
+
+- **READ_ONCE()** impede que o compilador reutilize indevidamente o valor anterior da variável em registradores, garante uma leitura efetiva da memória compartilhada em cada avaliação da condição
+
+### 4. Qual é o estado de uma tarefa enquanto permanece bloqueada por wait_event_interruptible()? Essa tarefa continua disputando o uso da CPU?
+
+- Enquanto aguarda, a tarefa fica em estado **TASK_INTERRUPTIBLE**
+- Ela não permanece disputando CPU e fica fora da fila de tarefas executaveis
+- No **ps**, esse estado e normalmente representado por **S**.
+
+### 5.  Qual é a relação entre a função wait_event_interruptible() e o escalonador do kernel Linux? Identifique o mecanismo utilizado para suspender a execução da tarefa.
+- **wait_event_interruptible()** utiliza a fila de espera e o escalonador para suspender a tarefa. Quando encontra  uma condição falsa, chama internamente o mecanismo de suspensao que leva a **schedule()**, permitindo que outra tarefa execute -> isso evita espera ocupada
+
+### 6. Qual é a finalidade da função: `wake_up_interruptible(&fila_espera);` Considerando a implementação utilizada, quantas tarefas poderão ser despertadas por essa operação?
+
+A chamada:
+
+```c
+wake_up_interruptible(&fila_espera);
+```
+
+muda as entradas interruptiveis da fila para o estado executavel. Neste **wait_event_interruptible()** não foram marcadas como exclusivas, portanto todas as tarefas presentes podem ser acordadas
+
+A variavel **ocupado** continua impedindo a excluão entre elas: apenas uma tarefa consegue adquiri-lo ao retornar ao laço
+
+### 7.Quais mudanças de estado ocorrem em uma tarefa quando ela é despertada? O despertar implica que a tarefa será imediatamente executada pela CPU?
+- Uma tarefa acordada passa de **TASK_INTERRUPTIBLE** para **TASK_RUNNING** e entra na fila de execucao do escalonador
+- Isso não significa execução imediata. Ela vai ser escolhida pela próxima decisão de escalonamento
+
+### 8. Quando uma tarefa bloqueada é despertada e volta a executar, ela retorna diretamente à aplicação ou continua executando o código do driver? Identifique o ponto em que sua execução é retomada.
+- A tarefa continua no código do driver. Retorna do ponto suspenso dentro de **wait_event_interruptible()**, reavalia a condição, retorna para **sop_lock()** e executa novamente o laço
+- Só depois que **sop_lock()** retornar com sucesso ou erro a tarefa executara novamente em nivel de aplicação
+
+### 9. A fila de espera do driver corresponde à mesma estrutura de dados utilizada pelo escalonador para manter as tarefas aptas a executar? Justifique.
+- Não, a fila de espera do driver e uma estrutura usada para associar tarefas a um evento. Ela não é a mesma que a runqueue do escalonador
+- Ao acordar, o processo sai da fila de espera e entra na fila de tarefas prontas. Não existe garantia de FIFO nem de execução imediata
+
+### 10. O que poderá ocorrer caso uma tarefa bloqueada em wait_event_interruptible() receba um sinal? Como essa situação é tratada pelo driver?
+- Um sinal pode interromper a espera. Nesse caso, **wait_event_interruptible()** retorna **-ERESTARTSYS** ou **-EINTR**, e **sop_lock()** repassa o erro sem adquirir o mutex 
+- Um sinal com tratamento pelo usuário pode gerar retorno de erro para a aplicação. Um sinal fatal, como **SIGKILL** encerra o processo diretamente
+
