@@ -5,13 +5,13 @@ Módulo do kernel que expõe `/dev/sopmutex` e oferece duas operações via `ioc
 
 ## Arquivos
 
-| Arquivo | Descrição |
+| Arquivo | Descricao |
 |---|---|
 | `sopmutex.c` | Código-fonte do driver |
-| `sopmutex.h` | Cabeçalho com os códigos das operações (compartilhado com a aplicação) |
-| `teste.c` | Aplicação de teste |
-| `Makefile` | Compila o módulo e o programa de teste |
-| `respostas.md` | Respostas às questões do enunciado |
+| `sopmutex.h` | Arquivo de cabeçalho com os códigos das operações |
+| `Makefile` | Makefile para compilação do módulo |
+| `teste.c` | Código-fonte da aplicação de teste |
+| `respostas.md` | Respostas as questoes e resultados experimentais |
 
 ## Requisitos
 
@@ -77,12 +77,3 @@ Necessário para restabelecer o estado inicial do mutex (por exemplo, depois do 
 
     sudo rmmod sopmutex
     make clean
-
-## Problemas comuns
-
-- **`missing separator` no make**: o Makefile exige TAB (e não espaços) no início das linhas de comando.
-- **`/lib/modules/.../build: No such file or directory`**: headers do kernel ausentes ou de versão diferente do kernel em uso (`uname -r`). Instale-os conforme os requisitos.
-- **`Key was rejected by service` no insmod**: o Secure Boot bloqueia módulos não assinados. Desative-o ou use uma VM.
-- **`open: No such file or directory` no `teste`**: o módulo não está carregado.
-- **`open: Permission denied`**: o dispositivo é criado com modo 0666; se ainda assim falhar, rode o teste com `sudo`.
-- **Processos presos após `kill -9` no dono do mutex**: comportamento esperado (o driver não tem recuperação). Encerre-os com `kill` e recarregue o módulo.
