@@ -224,3 +224,131 @@ A variavel **ocupado** continua impedindo a excluão entre elas: apenas uma tare
 - Um sinal pode interromper a espera. Nesse caso, **wait_event_interruptible()** retorna **-ERESTARTSYS** ou **-EINTR**, e **sop_lock()** repassa o erro sem adquirir o mutex 
 - Um sinal com tratamento pelo usuário pode gerar retorno de erro para a aplicação. Um sinal fatal, como **SIGKILL** encerra o processo diretamente
 
+## 8.5 Concorrencia e exclusao mutua
+
+### 1. Quais estruturas de dados foram utilizadas para representar o mutex no kernel?
+
+O mutex e representado por:
+
+- `ocupado`: indica se esta livre ou ocupado;
+- `proprietario`: identifica a tarefa dona;
+- `fila_espera`: registra os processos bloqueados;
+- `trava_estado`: garante acesso atomico as variaveis internas.
+
+### 2. Qual é a finalidade do spinlock utilizado na implementação? Apresente uma situação de condição de corrida que poderia ocorrer na ausência desse mecanismo.
+
+- O spinlock protege **ocupado** e **proprietario** contra acesso simultâneo de tarefas em CPUs diferentes
+- Sem o spinlock, duas CPUs poderiam ler **ocupado == false** ao mesmo tempo e atribuir **ocupado = true**. Ambas acreditariam ser proprietarias e entrariam na regiao critica
+
+### 3.Por que o spinlock deve ser liberado antes de uma tarefa ser bloqueada?
+- O spinlock deve ser liberado antes de **wait_event_interruptible()**, porque o driver pode chamar o escalonador e tirar a tarefa da CPU. Manter o spinlock enquanto a tarefa dorme poderia causar:
+
+- espera inutil por outra CPU
+- deadlock se outra tarefa prcisar da mesma trava
+- erro de contexto atomico ao chamar **schedule()**
+
+### 4.Por que o spinlock não permanece adquirido durante a execução da região crítica da aplicação? Qual é a diferença entre o recurso protegido pelo spinlock e o recurso protegido pelo mutex implementado?
+
+- O spinlock protege apenas os campos internos do driver por periodos muito curtos. Ele não pode ser mantido pelos cinco segundos da região critica da aplicação
+- O mutex implementado protege o recurso compartilhado entre os processos, a regiao crítica. Por isso, o spinlock e liberado logo apos alterar ou consultar o estado do mutex.
+
+### 5. Por que existe um laço de repetição na implementação da operação LOCK? O despertar de uma tarefa garante que ela tenha adquirido o mutex? Justifique.
+- O laço existe porque acordar uma tarefa não garante que ela adquira o mutex. Outras tarefas podem acordar ao mesmo tempo, e uma delas pode marcar **ocupado = true** antes
+- Ao despertar, a tarefa deve reavaliar a condição sob o spinlock e repetir o LOCK ate a adquirição ser efetiva
+
+### 6.A implementação garante que as tarefas adquiram o mutex na ordem em que solicitaram sua aquisição? Justifique.
+- A implementação não garante FIFO. Todas as tarefas podem ser despertadas e o escalonador decide qual sera executada primeiro.
+- O primeiro processo capaz de adquirir o mutex pode não ser o primeiro que chamou LOCK
+
+### 7. O que ocorre caso um processo seja encerrado enquanto possui o mutex? A implementação atual prevê algum mecanismo de recuperação?
+
+- Se o processo proprietário for encerrado, a atual implementação não libera o mutex. **ocupado** continua verdadeiro e o proprietário aponta para uma tarefa encerrada
+- As demais tarefas permanecem bloqueadas indefinidamente, pois não ocorre UNLOCK nem aviso de liberdade. O modulo não implementa uma callback **release** em **file_operations** para recuperar o mutex quando o descritor deixa de existir
+
+## 8.6 Verificacao experimental
+
+### 1. Execute três instâncias da aplicação de teste concorrentemente e utilize o comando: `ps -C teste -o pid,stat,wchan:32,comm` Explique o significado dos campos STAT e WCHAN. Identifique a tarefa que se encontra na região crítica e as tarefas que aguardam a aquisição do mutex
+
+
+A captura abaixo mostra o estado dos processos durante o teste com três instâncias:
+
+```sh
+./teste & ./teste & ./teste &
+sleep 1
+ps -C teste -o pid,stat,wchan:32,comm
+wait
+```
+
+![Observacao dos processos durante a espera](../capturas/teste-teste-sleep.png)
+
+Os tres PIDs observados sao `1662`, `1663` e `1664`. Os PIDs e seus estados sao:
+
+- `1662`: estado `S`, dormindo em `hrtimer_nanosleep`; esta dentro da regiao critica.
+- `1663`: estado `S`, dormindo em `sop_ioctl`; aguarda a liberacao do mutex.
+- `1664`: estado `S`, dormindo em `sop_ioctl`; aguarda a liberacao do mutex.
+
+A segunda captura mostra o mesmo teste em outro instante:
+
+![Execucao das tres instancias](../capturas/teste-teste-wait.png)
+
+O significado de `STAT`:
+
+- `S`: estado de espera interruptivel;
+- `R`: executando ou pronto;
+- `D`: espera ininterruptivel;
+- `Z`: processo zumbi.
+
+`WCHAN` indica a funcao em que a tarefa esta aguardando. `hrtimer_nanosleep` representa a espera do `sleep()` na regiao critica. `sop_ioctl` representa a espera dentro da implementacao do LOCK.
+
+### 2. Modifique a aplicação de teste para solicitar duas vezes consecutivas a aquisição do mutex, sem realizar sua liberação. Observe e explique o resultado.
+
+
+Foram iniciadas duas chamadas de LOCK consecutivas sem UNLOCK entre elas:
+
+```c
+ioctl(fd, SOP_MUTEX_LOCK);
+ioctl(fd, SOP_MUTEX_LOCK);
+```
+
+Na segunda chamada, `ocupado` esta verdadeiro e `proprietario == current`. `sop_lock()` retorna `-EDEADLK`.
+
+A aplicacao observa retorno `-1` e `errno == EDEADLK`. A tarefa nao retorna a sair da aplicacao com sucesso nem entra novamente na regiao critica.
+
+### 3.Modifique a aplicação de teste para tentar liberar o mutex sem tê-lo adquirido. Observe e explique o resultado.
+
+Para testar o UNLOCK sem propriedade, o processo tenta liberar o mutex antes de adquiri-lo ou sem ser o proprietario.
+
+`sop_unlock()` verifica `ocupado` e compara `proprietario` com `current`. Como a tarefa nao e proprietaria, retorna `-EPERM`.
+
+A aplicacao observa retorno `-1` e `errno == EPERM`. O estado do mutex nao e alterado.
+
+### 4. Execute três instâncias da aplicação de teste concorrentemente. Encerre, utilizando o comando kill -9, o processo que possui o mutex. Observe o comportamento dos demais processos e explique o resultado. Ao final do experimento, encerre os processos restantes, remova e reinstale o módulo para restabelecer o estado inicial do mutex.
+
+Usando `kill -9` no processo que esta em `hrtimer_nanosleep`, o processo proprietario termina sem executar o UNLOCK.
+
+O estado interno permanece:
+
+```text
+ocupado = true
+proprietario = ponteiro para a tarefa encerrada
+```
+
+Os processos bloqueados continuam em `TASK_INTERRUPTIBLE` aguardando `fila_espera`. Como nao existe wakeup nem mecanismo de recuperacao, eles nao conseguem adquirir o mutex.
+
+Ao final do experimento, os processos restantes devem ser encerrados e o modulo deve ser removido e carregado novamente:
+
+```sh
+sudo rmmod sopmutex
+sudo insmod sopmutex.ko
+```
+
+## 5. Registros das capturas
+
+As imagens obtidas na verificacao encontram-se na pasta [`capturas`](../capturas):
+
+- [Listagem de `/dev/sopmutex`](../capturas/ls%20-l%20dev%20sopmutex.png)
+- [Lista `/proc/devices`, parte 1](../capturas/cat%20proc%20devices%201.png)
+- [Lista `/proc/devices`, parte 2](../capturas/cat%20proc%20devices%202.png)
+- [Lista `/proc/misc`](../capturas/cat%20proc%20misc.png)
+- [Teste com tres processos e `sleep`](../capturas/teste-teste-sleep.png)
+- [Teste com tres processos e `wait`](../capturas/teste-teste-wait.png)

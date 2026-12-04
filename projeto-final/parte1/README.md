@@ -1,7 +1,7 @@
 # sopmutex – Mutex no kernel Linux
 
 Módulo do kernel que expõe `/dev/sopmutex` e oferece duas operações via `ioctl()`:
-`SOP_MUTEX_LOCK` e `SOP_MUTEX_UNLOCK`. Acompanha um programa de teste (`teste`).
+`SOP_MUTEX_LOCK` e `SOP_MUTEX_UNLOCK`. Acompanha os programas `teste`, `teste_unlock` e `teste-duplo-lock`.
 
 ## Arquivos
 
@@ -11,6 +11,8 @@ Módulo do kernel que expõe `/dev/sopmutex` e oferece duas operações via `ioc
 | `sopmutex.h` | Arquivo de cabeçalho com os códigos das operações |
 | `Makefile` | Makefile para compilação do módulo |
 | `teste.c` | Código-fonte da aplicação de teste |
+| `teste_unlock.c` | Teste de UNLOCK sem adquirir o mutex |
+| `teste-duplo-lock.c` | Teste de duas aquisições consecutivas do mutex |
 | `respostas.md` | Respostas as questoes e resultados experimentais |
 
 ## Requisitos
@@ -32,8 +34,8 @@ Na pasta do projeto:
 
     make
 
-Gera `sopmutex.ko` (módulo) e `teste` (aplicação).
-Para compilar só uma parte: `make modulo` ou `make teste`.
+Gera `sopmutex.ko` (módulo), `teste`, `teste_unlock` e `teste-duplo-lock`.
+Para compilar só uma parte: `make modulo`, `make teste`, `make teste_unlock` ou `make teste-duplo-lock`.
 
 ## Carregar o módulo
 
@@ -59,6 +61,18 @@ Esperado: as mensagens "ENTROU" e "SAIU" de cada PID não se intercalam, e o tot
     wait
 
 Esperado: um processo dormindo em `sleep` (dentro da região crítica) e dois dormindo em `sop_ioctl` (aguardando o mutex).
+
+**UNLOCK sem adquirir o mutex** (execute sem outro processo utilizando o dispositivo):
+
+    ./teste_unlock
+
+Esperado: `ioctl()` retorna `-1`, `errno` fica com `EPERM` e o teste informa que o resultado era esperado. O driver não altera o estado do mutex.
+
+**LOCK duplo** (execute com o módulo carregado e sem outro processo usando o mutex):
+
+    ./teste-duplo-lock
+
+Esperado: o primeiro LOCK é adquirido e o segundo retorna `-1` com `errno == EDEADLK`, pois a tarefa já é proprietária. O teste não libera o mutex; recarregue o módulo antes de outros testes.
 
 **Informações do dispositivo** (para as questões da seção 8.2):
 
