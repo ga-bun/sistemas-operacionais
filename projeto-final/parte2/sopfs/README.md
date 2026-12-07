@@ -1,4 +1,4 @@
-# sopfs - alocacao contigua
+# SOPFS - Alocação Contígua
 
 ## Preparar a VM
 1. Com a VM desligada, adicione um disco VDI pequeno (ex.: 10 MB) no VirtualBox.
@@ -20,7 +20,22 @@
     sudo dmesg | grep sopfs      # d.txt reutiliza os blocos de b.txt
 
 ## Persistencia
-Reinicie, carregue o modulo (SEM formatar) e rode `./teste ler a.txt`.
+
+    ./teste formatar
+    ./teste escrever a.txt "arquivo persistente"
+    ./teste ler a.txt
+
+Encerre o módulo 
+    sudo rmmod sopfs
+
+Reiniciar a VM
+    sudo reboot
+
+Recarregar o módulo (no format)
+    sudo insmod sopfs.ko disk=/dev/sdb
+
+Ler teste
+./teste ler a.txt
 
 ## Algoritmos (Maziero, cap. 24)
 - Contigua: bi = b0 + i div B; oi = i mod B (funcao file_rw)
