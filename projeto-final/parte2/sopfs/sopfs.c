@@ -29,6 +29,7 @@
 #define ENTRIES_BLOCK  (BLOCK_SIZE_SOP / sizeof(struct dir_entry))
 #define MAX_FILES      (DIR_BLOCKS * ENTRIES_BLOCK)
 
+// File Control Block
 struct dir_entry {		/* 32 bytes: nome, inicio, bytes, blocos */
 	char name[SOP_NAME_MAX];	/* name[0] == 0: entrada livre */
 	u32  start;

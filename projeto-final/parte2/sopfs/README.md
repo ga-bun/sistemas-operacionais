@@ -17,7 +17,7 @@
     ./teste ler b.txt
     ./teste remover b.txt
     ./teste escrever d.txt "arquivo D"
-    sudo dmesg | grep sopfs      # d.txt reutiliza os blocos de b.txt
+    sudo dmesg | grep sopfs
 
 ## Persistencia
 
